@@ -1,0 +1,8 @@
+{
+  "intercept": 1.5,
+  "weights": {
+    "price": -0.8,
+    "competitor_price": 0.6,
+    "stock": 0.02
+  }
+}

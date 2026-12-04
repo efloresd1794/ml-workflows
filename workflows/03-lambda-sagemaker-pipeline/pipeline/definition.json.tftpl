@@ -1,0 +1,104 @@
+{
+  "Version": "2020-12-01",
+  "Parameters": [
+    { "Name": "InputUri", "Type": "String", "DefaultValue": "${default_input_uri}" },
+    { "Name": "MaxRmse", "Type": "String", "DefaultValue": "${default_max_rmse}" }
+  ],
+  "Steps": [
+    {
+      "Name": "Preprocess",
+      "Type": "Processing",
+      "Arguments": {
+        "ProcessingResources": {
+          "ClusterConfig": { "InstanceCount": 1, "InstanceType": "${instance_type}", "VolumeSizeInGB": 10 }
+        },
+        "AppSpecification": {
+          "ImageUri": "${image_uri}",
+          "ContainerEntrypoint": ["python3", "/opt/ml/code/preprocess.py"]
+        },
+        "RoleArn": "${role_arn}",
+        "ProcessingInputs": [
+          {
+            "InputName": "raw",
+            "S3Input": {
+              "S3Uri": { "Get": "Parameters.InputUri" },
+              "LocalPath": "/opt/ml/processing/input",
+              "S3DataType": "S3Prefix",
+              "S3InputMode": "File",
+              "S3DataDistributionType": "FullyReplicated"
+            }
+          }
+        ],
+        "ProcessingOutputConfig": {
+          "Outputs": [
+            {
+              "OutputName": "clean",
+              "S3Output": {
+                "S3Uri": { "Std:Join": { "On": "", "Values": ["s3://${bucket}/runs/", { "Get": "Execution.PipelineExecutionId" }, "/clean/"] } },
+                "LocalPath": "/opt/ml/processing/output",
+                "S3UploadMode": "EndOfJob"
+              }
+            }
+          ]
+        },
+        "StoppingCondition": { "MaxRuntimeInSeconds": 1800 }
+      }
+    },
+    {
+      "Name": "Train",
+      "Type": "Processing",
+      "DependsOn": ["Preprocess"],
+      "Arguments": {
+        "ProcessingResources": {
+          "ClusterConfig": { "InstanceCount": 1, "InstanceType": "${instance_type}", "VolumeSizeInGB": 10 }
+        },
+        "AppSpecification": {
+          "ImageUri": "${image_uri}",
+          "ContainerEntrypoint": ["python3", "/opt/ml/code/train.py"]
+        },
+        "RoleArn": "${role_arn}",
+        "ProcessingInputs": [
+          {
+            "InputName": "clean",
+            "S3Input": {
+              "S3Uri": { "Std:Join": { "On": "", "Values": ["s3://${bucket}/runs/", { "Get": "Execution.PipelineExecutionId" }, "/clean/"] } },
+              "LocalPath": "/opt/ml/processing/input",
+              "S3DataType": "S3Prefix",
+              "S3InputMode": "File",
+              "S3DataDistributionType": "FullyReplicated"
+            }
+          }
+        ],
+        "ProcessingOutputConfig": {
+          "Outputs": [
+            {
+              "OutputName": "train",
+              "S3Output": {
+                "S3Uri": { "Std:Join": { "On": "", "Values": ["s3://${bucket}/runs/", { "Get": "Execution.PipelineExecutionId" }, "/train/"] } },
+                "LocalPath": "/opt/ml/processing/output",
+                "S3UploadMode": "EndOfJob"
+              }
+            }
+          ]
+        },
+        "StoppingCondition": { "MaxRuntimeInSeconds": 1800 }
+      }
+    },
+    {
+      "Name": "Validate",
+      "Type": "Lambda",
+      "DependsOn": ["Train"],
+      "Arguments": {
+        "FunctionArn": "${validator_arn}",
+        "InputParameters": {
+          "bucket": "${bucket}",
+          "run_id": { "Get": "Execution.PipelineExecutionId" },
+          "max_rmse": { "Get": "Parameters.MaxRmse" }
+        },
+        "OutputParameters": [
+          { "OutputName": "rmse", "OutputType": "String" }
+        ]
+      }
+    }
+  ]
+}
